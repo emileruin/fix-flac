@@ -1,0 +1,1 @@
+Does as stated. Uses ffmpeg to do the conversions and runs in bash. Little thing I needed to organize my personal library, if anyone wants to make this into a more complete tool you're more than welcome to!
