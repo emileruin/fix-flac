@@ -6,6 +6,8 @@
 # - Preserves Vorbis tags and embedded cover art.
 # - Writes to a sibling .norm.tmp, verifies, then atomically replaces.
 # - Cleans up stale .norm.tmp from interrupted prior runs.
+# - Feeds the file list on fd 3 and disables ffmpeg/ffprobe stdin so a
+#   child process can never consume (and corrupt) the list mid-run.
 #
 # Note: only one run per library at a time is safe. Concurrent runs
 #       could delete each other's .norm.tmp files during the cleanup step.
@@ -95,7 +97,7 @@ probe() {
     local out raw_bits="" stream_bits="" rate="" bits key value
     out=$(ffprobe -v error -select_streams a:0 \
             -show_entries stream=bits_per_raw_sample,bits_per_sample,sample_rate \
-            -of default=noprint_wrappers=1 -- "$1" 2>/dev/null) || out=""
+            -of default=noprint_wrappers=1 -- "$1" 2>/dev/null </dev/null) || out=""
     while IFS='=' read -r key value; do
         case "$key" in
             bits_per_raw_sample) raw_bits="$value" ;;
@@ -120,9 +122,12 @@ probe() {
 }
 
 # ---- Scan pass ----
+# The manifest is read on fd 3, not stdin: ffmpeg historically reads stdin
+# even when it is not a terminal, which would otherwise consume bytes out of
+# the manifest and turn "./Album/..." into "/Album/..." for later entries.
 total=0
 toconvert=0
-while IFS= read -r -d '' f; do
+while IFS= read -r -d '' f <&3; do
     total=$((total + 1))
     read -r bits rate < <(probe "$f") || { bits="?"; rate="?"; }
     if [ "$bits" != "$TARGET_BITS" ] || [ "$rate" != "$TARGET_RATE" ]; then
@@ -131,7 +136,7 @@ while IFS= read -r -d '' f; do
             printf 'WOULD CONVERT  %s-bit / %s Hz   %s\n' "$bits" "$rate" "$f"
         fi
     fi
-done < "$MANIFEST"
+done 3< "$MANIFEST"
 
 if [ "$DRY_RUN" = 1 ]; then
     printf '\nTotal FLACs:        %d\n' "$total"
@@ -155,7 +160,7 @@ BACKUP_ROOT=".originals-$TIMESTAMP"
 converted=0
 failed=0
 
-while IFS= read -r -d '' f; do
+while IFS= read -r -d '' f <&3; do
     read -r bits rate < <(probe "$f") || { bits="?"; rate="?"; }
     if [ "$bits" = "$TARGET_BITS" ] && [ "$rate" = "$TARGET_RATE" ]; then
         continue
@@ -170,10 +175,10 @@ while IFS= read -r -d '' f; do
     # is normally carried through by ffmpeg. If your build drops it, add
     #   -disposition:v:0? attached_pic
     # before -c:a flac.
-    if ! ffmpeg -hide_banner -loglevel error -y -i "$f" \
+    if ! ffmpeg -nostdin -hide_banner -loglevel error -y -i "$f" \
             -map 0 -c:v copy \
             -af "aresample=${TARGET_RATE}:osf=s${TARGET_BITS}:dither_method=triangular_hp" \
-            -c:a flac -f flac "$tmp" 2>"$FFLOG"; then
+            -c:a flac -f flac "$tmp" </dev/null 2>"$FFLOG"; then
         printf '  FAILED (ffmpeg):\n' >&2
         if [ -s "$FFLOG" ]; then
             sed 's/^/    /' "$FFLOG" >&2
@@ -214,7 +219,7 @@ while IFS= read -r -d '' f; do
         continue
     fi
     converted=$((converted + 1))
-done < "$MANIFEST"
+done 3< "$MANIFEST"
 
 printf '\nDone. Converted: %d   Failed: %d\n' "$converted" "$failed"
 if [ "$KEEP_ORIGINALS" = 1 ] && [ "$converted" -gt 0 ]; then
