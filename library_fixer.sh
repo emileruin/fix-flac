@@ -3,6 +3,7 @@
 # library_fixer.sh — normalize a FLAC library to 16-bit / 44.1 kHz
 #
 # - Skips already-conforming files (safe to re-run any time).
+# - Dithers only when reducing bit depth (16-bit sources are not dithered).
 # - Preserves Vorbis tags and embedded cover art.
 # - Writes to a sibling .norm.tmp, verifies, then atomically replaces.
 # - Cleans up stale .norm.tmp from interrupted prior runs.
@@ -212,7 +213,7 @@ scan_chunk() {
 # Handles one file end to end and records its outcome as a single "C" or "F"
 # byte in $STATUS. Always returns 0; failures are counted, not fatal.
 convert_one() {
-    local rec=$1 bits rate rest f tmp err pair new_bits new_rate bpath
+    local rec=$1 bits rate rest f tmp err pair new_bits new_rate bpath dither
 
     bits=${rec%% *}
     rest=${rec#* }
@@ -220,6 +221,15 @@ convert_one() {
     f=${rest#* }
 
     tmp="${f}.norm.tmp"
+
+    # Dither is only needed when reducing bit depth. Sources already at or
+    # below the target depth can be resampled without adding noise. Unknown
+    # depths keep dithering to stay on the safe side.
+    dither=triangular_hp
+    case "$bits" in
+        ''|*[!0-9]*) ;;
+        *) if [ "$bits" -le "$TARGET_BITS" ]; then dither=none; fi ;;
+    esac
 
     printf 'CONV  %s-bit / %s Hz -> %d / %d   %s\n' \
         "$bits" "$rate" "$TARGET_BITS" "$TARGET_RATE" "$f"
@@ -230,7 +240,7 @@ convert_one() {
     # before -c:a flac.
     if ! err=$(ffmpeg -nostdin -hide_banner -loglevel error -y -i "$f" \
             -map 0 -c:v copy \
-            -af "aresample=${TARGET_RATE}:osf=s${TARGET_BITS}:dither_method=triangular_hp" \
+            -af "aresample=${TARGET_RATE}:osf=s${TARGET_BITS}:dither_method=${dither}" \
             -c:a flac -f flac "$tmp" </dev/null 2>&1); then
         printf '  FAILED (ffmpeg) [%s]:\n' "$f" >&2
         if [ -n "$err" ]; then
