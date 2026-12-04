@@ -1,4 +1,6 @@
-Does as stated. Uses ffmpeg to do the conversions and runs in bash. Little thing I needed to organize my personal library.
+## fix-flac
+
+A simple bash script designed to convert a library of .flac files to a uniform 16-bit 44.1kHz, for better compatibility with music players, and to make library size more consistent.
 
 ### Dependencies
 - Linux, Windows (WSL)
