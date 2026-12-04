@@ -6,7 +6,7 @@ A simple bash script designed to convert a library of .flac files to a uniform 1
 - Linux, Windows (WSL)
 - ffmpeg
 - FLAC plugins including metaflac
-- bash compatible shell
+- bash
 
 ### Usage
 
