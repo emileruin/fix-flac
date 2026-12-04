@@ -5,3 +5,8 @@ Does as stated. Uses ffmpeg to do the conversions and runs in bash. Little thing
 - ffmpeg
 - FLAC plugins including metaflac
 - bash compatible shell
+
+### Usage
+
+Add it to your terminal's PATH, then you can invoke it using:
+$ fix-flac
